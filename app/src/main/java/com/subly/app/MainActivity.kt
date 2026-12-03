@@ -9,6 +9,11 @@ import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +30,9 @@ import coil.compose.rememberAsyncImagePainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.room.withTransaction
 import com.google.gson.Gson
@@ -77,18 +85,35 @@ private fun SublyApp() {
         }
     }
 
-    MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+    val scheme = if (dark) darkColorScheme(
+        primary = Color(0xFFB7A6FF), secondary = Color(0xFF8FD8C8),
+        background = Color(0xFF101018), surface = Color(0xFF191923),
+        surfaceVariant = Color(0xFF252532)
+    ) else lightColorScheme(
+        primary = Color(0xFF6750A4), secondary = Color(0xFF287D70),
+        background = Color(0xFFF7F5FC), surface = Color(0xFFFFFFFF),
+        surfaceVariant = Color(0xFFEDEAF5)
+    )
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.context as ComponentActivity).window
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !dark
+        WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !dark
+    }
+    MaterialTheme(colorScheme = scheme) {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("Subly", fontWeight = FontWeight.Bold) },
-                    actions = {
-                        IconButton(onClick = { dark = !dark }) {
-                            Icon(if (dark) Icons.Default.LightMode else Icons.Default.DarkMode, "Alternar tema")
+                    title = {
+                        Column {
+                            Text("Subly", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                            Text(listOf("Suas assinaturas", "Visão dos gastos", "Pagamentos registrados", "Preferências")[selectedTab], style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = { exportLauncher.launch("subly-backup.json") }) { Icon(Icons.Default.FileUpload, "Exportar backup") }
-                        IconButton(onClick = { importLauncher.launch(arrayOf("application/json")) }) { Icon(Icons.Default.FileDownload, "Importar backup") }
-                    }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
                 )
             },
             floatingActionButton = {
@@ -101,15 +126,21 @@ private fun SublyApp() {
                     NavigationBarItem(selectedTab == 0, { selectedTab = 0 }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("Início") })
                     NavigationBarItem(selectedTab == 1, { selectedTab = 1 }, icon = { Icon(Icons.Default.Analytics, null) }, label = { Text("Análises") })
                     NavigationBarItem(selectedTab == 2, { selectedTab = 2 }, icon = { Icon(Icons.Default.History, null) }, label = { Text("Histórico") })
+                    NavigationBarItem(selectedTab == 3, { selectedTab = 3 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Configurações") })
                 }
             }
         ) { padding ->
-            when (selectedTab) {
-                0 -> HomeScreen(subscriptions, Modifier.padding(padding), onEdit = { editing = it; showEditor = true }, onDelete = { scope.launch { repo.delete(it) } }, onPaid = { item ->
-                    scope.launch { repo.markPaid(item, nextBilling(item)) }
-                })
-                1 -> AnalyticsScreen(subscriptions, Modifier.padding(padding))
-                else -> HistoryScreen(payments, Modifier.padding(padding))
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                label = "main-pages"
+            ) { page ->
+                when (page) {
+                    0 -> HomeScreen(subscriptions, Modifier.padding(padding), onEdit = { editing = it; showEditor = true }, onDelete = { scope.launch { repo.delete(it) } }, onPaid = { item -> scope.launch { repo.markPaid(item, nextBilling(item)) } })
+                    1 -> AnalyticsScreen(subscriptions, Modifier.padding(padding))
+                    2 -> HistoryScreen(payments, Modifier.padding(padding))
+                    else -> SettingsScreen(dark = dark, onThemeChange = { dark = it }, onExport = { exportLauncher.launch("subly-backup.json") }, onImport = { importLauncher.launch(arrayOf("application/json")) }, modifier = Modifier.padding(padding))
+                }
             }
         }
         if (showEditor) {
@@ -142,19 +173,22 @@ private fun HomeScreen(
 ) {
     val active = items.filter { it.active }
     val monthly = active.sumOf { monthlyEquivalent(it) }
-    LazyColumn(modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
+    LazyColumn(modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
         item {
-            Text("Visão geral", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Olá!", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text("Visão geral", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SummaryCard("Por mês", money(monthly, "BRL"), Modifier.weight(1f))
                 SummaryCard("Ativas", active.size.toString(), Modifier.weight(1f))
             }
+            Spacer(Modifier.height(2.dp))
             SummaryCard("Projeção anual", money(monthly * 12, "BRL"), Modifier.fillMaxWidth())
         }
         item { Text("Suas assinaturas", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
         if (items.isEmpty()) item { Text("Nenhuma assinatura cadastrada. Toque em + para adicionar.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(items, key = { it.id }) { item ->
-            Card(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+            Card(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (item.logoUri != null) {
@@ -185,8 +219,8 @@ private fun HomeScreen(
 
 @Composable
 private fun SummaryCard(label: String, value: String, modifier: Modifier) {
-    Card(modifier) {
-        Column(Modifier.padding(16.dp)) {
+    Card(modifier, shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
@@ -197,16 +231,84 @@ private fun SummaryCard(label: String, value: String, modifier: Modifier) {
 private fun AnalyticsScreen(items: List<Subscription>, modifier: Modifier) {
     val active = items.filter { it.active }
     val groups = active.groupBy { it.category }.mapValues { (_, list) -> list.sumOf { monthlyEquivalent(it) } }
-    LazyColumn(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
         item { Text("Análises", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
         item { SummaryCard("Gasto mensal estimado", money(active.sumOf { monthlyEquivalent(it) }, "BRL"), Modifier.fillMaxWidth()) }
         item { SummaryCard("Gasto anual estimado", money(active.sumOf { monthlyEquivalent(it) } * 12, "BRL"), Modifier.fillMaxWidth()) }
         item { Text("Por categoria", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
-        items(groups.entries.toList()) { entry ->
-            Card(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(entry.key)
-                    Text(money(entry.value, "BRL"), fontWeight = FontWeight.Bold)
+        items(groups.entries.sortedByDescending { it.value }) { entry ->
+            val total = groups.values.sum().coerceAtLeast(0.01)
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(entry.key, fontWeight = FontWeight.SemiBold)
+                        Text(money(entry.value, "BRL"), fontWeight = FontWeight.Bold)
+                    }
+                    LinearProgressIndicator(progress = { (entry.value / total).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(8.dp), trackColor = MaterialTheme.colorScheme.surfaceVariant)
+                    Text("${(entry.value / total * 100).toInt()}% do total", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    dark: Boolean,
+    onThemeChange: (Boolean) -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 18.dp)) {
+        item {
+            Text("Configurações", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("Personalize o Subly e cuide dos seus dados", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        item {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Palette, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Aparência", fontWeight = FontWeight.SemiBold)
+                            Text("Escolha o tema do aplicativo", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !dark, onClick = { onThemeChange(false) }, label = { Text("Claro") }, leadingIcon = { Icon(Icons.Default.LightMode, null) })
+                        FilterChip(selected = dark, onClick = { onThemeChange(true) }, label = { Text("Escuro") }, leadingIcon = { Icon(Icons.Default.DarkMode, null) })
+                    }
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Backup, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text("Backup e restauração", fontWeight = FontWeight.SemiBold)
+                            Text("Seus dados ficam no dispositivo. Exporte uma cópia para guardar em segurança.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    OutlinedButton(onClick = onExport, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.FileUpload, null); Spacer(Modifier.width(8.dp)); Text("Exportar backup JSON")
+                    }
+                    Button(onClick = onImport, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.FileDownload, null); Spacer(Modifier.width(8.dp)); Text("Restaurar backup")
+                    }
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Subly", fontWeight = FontWeight.Bold)
+                    Text("Gerenciador de assinaturas local e de código aberto.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Sem conta, anúncios ou sincronização obrigatória.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -215,7 +317,7 @@ private fun AnalyticsScreen(items: List<Subscription>, modifier: Modifier) {
 
 @Composable
 private fun HistoryScreen(payments: List<Payment>, modifier: Modifier) {
-    LazyColumn(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
         item { Text("Histórico de pagamentos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
         if (payments.isEmpty()) item { Text("Os pagamentos registrados aparecerão aqui.") }
         items(payments, key = { it.id }) { payment ->
