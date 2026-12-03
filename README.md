@@ -33,3 +33,12 @@ pois depende de provedores externos, disponibilidade de rede e licenças de uso 
 
 ## Compilar
 O workflow do GitHub Actions usa checkout padrão e JDK 17. Crie o repositório GitHub com o algoritmo **SHA-1** (padrão).
+
+## Interface
+- Layout com espaçamento consistente entre seções e superfícies arredondadas
+- Tema claro/escuro nas Configurações
+- Backup e restauração nas Configurações
+- Barra de status e navegação adaptadas ao tema
+- Transições suaves entre telas e indicadores proporcionais por categoria
+
+O workflow do GitHub Actions publica o APK de depuração em Artifacts como `Subly-APK`.
